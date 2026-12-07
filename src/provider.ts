@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { userConfigFile } from "./config.js";
 import { consentGate, describe, readConsent, writeConsent } from "./consent.js";
 import { detectProvider, LOGIN_COMMAND, PROVIDERS, providerLabel, redact, usableProviders, type Provider } from "./credentials.js";
-import { liveCheck, regionHint, setUserKey } from "./login.js";
+import { liveCheck, regionHint, setUserKey, unfinishedInstallHint } from "./login.js";
 import { projectRoot } from "./workspace.js";
 
 const USAGE = "usage: cheapag provider [<provider id>]";
@@ -83,7 +83,7 @@ export async function provider(args: string[]): Promise<number> {
   if (!check.ok) {
     rollBack();
     out(`✗ ${check.line}`);
-    const hint = regionHint(check.line);
+    const hint = regionHint(check.line) ?? unfinishedInstallHint(check.line);
     if (hint) out(hint);
     out(`Still using ${current ? providerLabel(current) : "no provider"}; nothing changed`);
     return 1;

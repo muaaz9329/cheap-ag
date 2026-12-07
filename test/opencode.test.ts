@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
+import { OPENCODE_PIN, opencodeConfigHome, opencodeEnvironment, unfinishedOpencodeInstall, writeConfigDir } from "../src/opencode.js";
 import { isAlive, killProcessGroup } from "../src/platform.js";
 import { PRESETS } from "../src/routing.js";
 import { callText, slow, startServer } from "./harness.js";
@@ -252,10 +253,86 @@ test("the generated finish tool is valid JavaScript (a syntax error makes OpenCo
   expect(r.status).toBe(0);
 });
 
-test("the config dir pre-seeds node_modules and a package-lock so OpenCode skips its npm install", async () => {
-  const { writeConfigDir, OPENCODE_PIN } = await import("../src/opencode.js");
-  const dir = mkdtempSync(join(tmpdir(), "cheapag-config-"));
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+/** A throwaway home for the user-level install checks. */
+function tempOpenCodeHome() {
+  const home = mkdtempSync(join(tmpdir(), "cheapag-install-"));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+function seedNodeModules(dir: string) {
+  mkdirSync(join(dir, "node_modules"), { recursive: true });
+}
+
+function seedFinishedLock(dir: string) {
+  const lock = { packages: { "": { dependencies: { "@opencode-ai/plugin": "1.19.0" } } } };
+  writeFileSync(join(dir, "package-lock.json"), JSON.stringify(lock));
+}
+
+test("the user config folder with node_modules and no lock file is an unfinished install", () => {
+  const home = tempOpenCodeHome();
+  const dir = join(home, ".opencode");
+  seedNodeModules(dir);
+  expect(unfinishedOpencodeInstall(home)).toBe(dir);
+});
+
+test("a user config folder whose lock lists the plugin is a finished install", () => {
+  const home = tempOpenCodeHome();
+  const dir = join(home, ".opencode");
+  seedNodeModules(dir);
+  seedFinishedLock(dir);
+  expect(unfinishedOpencodeInstall(home)).toBeUndefined();
+});
+
+test("a config folder with no node_modules is a clean install, even without a lock", () => {
+  const home = tempOpenCodeHome();
+  const dir = join(home, ".opencode");
+  mkdirSync(dir, { recursive: true });
+  seedFinishedLock(dir);
+  expect(unfinishedOpencodeInstall(home)).toBeUndefined();
+});
+
+test("a package-lock that is not valid JSON counts as an unfinished install", () => {
+  const home = tempOpenCodeHome();
+  const dir = join(home, ".opencode");
+  seedNodeModules(dir);
+  writeFileSync(join(dir, "package-lock.json"), "{ this is not json");
+  expect(unfinishedOpencodeInstall(home)).toBe(dir);
+});
+
+test("the server's config environment points OpenCode at cheapag's home and keeps the user's for shells", () => {
+  const root = mkdtempSync(join(tmpdir(), "cheapag-env-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, "opencode");
+  const home = join(root, "home");
+  const userConfigHome = join(root, "xdg");
+  expect(opencodeEnvironment(dir, { XDG_CONFIG_HOME: userConfigHome }, home)).toEqual({
+    OPENCODE_CONFIG_DIR: dir,
+    OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+    XDG_CONFIG_HOME: opencodeConfigHome(dir),
+    CHEAPAG_USER_CONFIG_HOME: userConfigHome,
+  });
+  expect(opencodeEnvironment(dir, { XDG_CONFIG_HOME: "" }, home).CHEAPAG_USER_CONFIG_HOME).toBe(join(home, ".config"));
+  expect(opencodeEnvironment(dir, {}, home).CHEAPAG_USER_CONFIG_HOME).toBe(join(home, ".config"));
+});
+
+test("the config home pre-seeds OpenCode's global folder so it never installs at start", () => {
+  const root = mkdtempSync(join(tmpdir(), "cheapag-home-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, "opencode");
+  const configHome = opencodeConfigHome(dir);
+  expect(configHome).toBe(join(root, "opencode-home"));
+  writeConfigDir(dir, "{}");
+  const global = join(configHome, "opencode");
+  expect(readdirSync(join(global, "node_modules"))).toEqual([]);
+  const lock = JSON.parse(readFileSync(join(global, "package-lock.json"), "utf8")) as { packages: { "": { dependencies: Record<string, string> } } };
+  expect(lock.packages[""].dependencies["@opencode-ai/plugin"]).toBe(OPENCODE_PIN);
+});
+
+test("the config dir pre-seeds node_modules and a package-lock so OpenCode skips its npm install", () => {
+  const root = mkdtempSync(join(tmpdir(), "cheapag-config-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, "opencode");
   writeConfigDir(dir, "{}");
   expect(readdirSync(dir).sort()).toEqual(["agents", "node_modules", "opencode.json", "package-lock.json", "plugins", "tools"]);
   const lock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8")) as { packages: { "": { dependencies: Record<string, string> } } };

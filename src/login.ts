@@ -10,7 +10,7 @@ import {
 } from "./config.js";
 import { ollamaModels, type CatalogModel } from "./catalog.js";
 import { detectProvider, LOGIN_COMMAND as LOGIN, PROVIDERS, providerLabel as label, redact, savedProviders, type Provider } from "./credentials.js";
-import { ensureOpencode, OPENCODE_DB, opencodeBinary, stopOpencode } from "./opencode.js";
+import { ensureOpencode, OPENCODE_DB, OPENCODE_PIN, opencodeBinary, stopOpencode, unfinishedOpencodeInstall } from "./opencode.js";
 import { runCli } from "./platform.js";
 import { select } from "./prompt.js";
 import { installPlugin, stableNode } from "./install.js";
@@ -124,7 +124,7 @@ export async function login(args: string[] = [], { setup = false }: { setup?: bo
   const check = await liveCheck(provider);
   out(check.ok ? `✓ ${check.line}` : `✗ ${check.line}`);
   if (!check.ok) {
-    const hint = regionHint(check.line);
+    const hint = regionHint(check.line) ?? unfinishedInstallHint(check.line);
     if (hint) out(hint);
   }
   if (!check.ok) return 1; // the login stays saved; fix the cause and run login again
@@ -512,6 +512,22 @@ export async function liveCheck(provider: Provider): Promise<{ ok: boolean; line
 export function regionHint(line: string): string | undefined {
   if (!line.includes("requires Global regions")) return undefined;
   return "  Fix: in the OpenCode console (opencode.ai), Settings → Privacy → Regions → Global; or pick a model that does not need it (e.g. opencode-go/glm-5.3-flash) with --preset custom.";
+}
+
+const NO_ANSWER = "no answer within";
+const INSTALL_STUCK = "OpenCode is stuck installing its dependencies in";
+const INSTALL_REASON = "it has a node_modules folder but no finished package-lock.json";
+const PLUGIN_INSTALL = "npm install --save-exact --ignore-scripts @opencode-ai/plugin";
+
+/** The fix for an unfinished plugin install in a user-level OpenCode config folder, when the live check timed out. */
+export function unfinishedInstallHint(line: string, home = homedir()): string | undefined {
+  if (!line.includes(NO_ANSWER)) return undefined;
+  const dir = unfinishedOpencodeInstall(home);
+  if (!dir) return undefined;
+  const reason = `${INSTALL_STUCK} ${dir} (${INSTALL_REASON}).`;
+  const installPackage = `${PLUGIN_INSTALL}@${OPENCODE_PIN}`;
+  const rename = `Rename ${join(dir, "node_modules")}, run "${installPackage}" in ${dir},`;
+  return `  Fix: ${reason} ${rename} then run ${LOGIN} again.`;
 }
 
 /** A one-line reason and fix for the common live-check failures. */
