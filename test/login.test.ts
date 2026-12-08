@@ -5,6 +5,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, wr
 import { dirname, join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
 import { installPaths, writePlugin } from "../src/install.js";
+import { unfinishedInstallHint } from "../src/login.js";
+import { OPENCODE_PIN } from "../src/opencode.js";
 import { normalisePath } from "../src/platform.js";
 import { PRESETS } from "../src/routing.js";
 import { startFakeOpencode, type Action } from "./fake-opencode.js";
@@ -325,6 +327,22 @@ tty("a live check blocked by OpenCode Go's region setting also prints the fix", 
   expect(r.output).toContain(`✗ live check failed: ${message}`);
   expect(r.output).toContain("  Fix: in the OpenCode console (opencode.ai), Settings → Privacy → Regions → Global; or pick a model that does not need it (e.g. opencode-go/glm-5.3-flash) with --preset custom.");
 }, slow(90_000));
+
+test("the unfinished-install hint names the stuck folder only on a timeout", () => {
+  const { home } = hermeticHome();
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  const dir = join(home, ".opencode");
+  mkdirSync(join(dir, "node_modules"), { recursive: true });
+  const hint = unfinishedInstallHint("no answer within 90s", home);
+  expect(hint?.startsWith("  Fix:")).toBe(true);
+  expect(hint).toContain(dir);
+  expect(hint).toContain(`@opencode-ai/plugin@${OPENCODE_PIN}`);
+  expect(unfinishedInstallHint("the key was rejected", home)).toBeUndefined();
+
+  const clean = hermeticHome();
+  onTestFinished(() => rmSync(clean.home, { recursive: true, force: true }));
+  expect(unfinishedInstallHint("no answer within 90s", clean.home)).toBeUndefined();
+});
 
 test("login refuses a non-interactive stdin instead of hanging", async () => {
   const { env } = hermeticHome();

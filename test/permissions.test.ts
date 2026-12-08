@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createOpencodeClient, type Event } from "@opencode-ai/sdk/v2";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { opencodeBinary, SECRETS_PLUGIN } from "../src/opencode.js";
+import { opencodeBinary, opencodeConfigHome, opencodeEnvironment, writeConfigDir } from "../src/opencode.js";
 import { baselinePermission, projectScripts, workerRuleset } from "../src/permissions.js";
 import { checkAllows } from "../src/verify.js";
 import { gitBash, killProcessGroup, link } from "../src/platform.js";
@@ -21,6 +21,9 @@ let client: ReturnType<typeof createOpencodeClient>;
 let repo: ReturnType<typeof tempRepo>;
 let deps: string;
 let stop: () => void;
+let testEnv: Record<string, string>;
+let configHome: string;
+let lastOutput = "";
 
 beforeAll(async () => {
   llm = await startFakeLlm();
@@ -38,15 +41,15 @@ beforeAll(async () => {
   writeFileSync(join(repo.dir, "b"), "b\n");
   writeFileSync(join(repo.dir, ".env"), "SECRET=0\n");
   const { home, env } = hermeticHome({ openrouter: "sk-or-v1-fakefakefakefakefakefake" });
+  testEnv = env;
   const config = join(home, "oc");
-  mkdirSync(join(config, "agents"), { recursive: true });
-  writeFileSync(join(config, "opencode.json"), JSON.stringify({ small_model: "openrouter/m", provider: { openrouter: { options: { baseURL: llm.url }, models: { m: {} } } } }));
-  mkdirSync(join(config, "plugins"));
-  writeFileSync(join(config, "plugins", "cheapag-secrets.js"), SECRETS_PLUGIN);
-  writeFileSync(join(config, "agents", "cheapag-worker.md"), "---\ndescription: worker\nmode: primary\n---\nYou implement plan steps.\n");
+  configHome = opencodeConfigHome(config);
+  writeConfigDir(config, JSON.stringify({ small_model: "openrouter/m", provider: { openrouter: { options: { baseURL: llm.url }, models: { m: {} } } } }));
+  // loading the finish tool is not needed here: the scripted model only calls the tools each test asks for
+  rmSync(join(config, "tools"), { recursive: true });
   const oc = spawn(opencodeBinary(), ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
     detached: true,
-    env: { ...env, ...(gitBash() && { SHELL: gitBash() }), OPENCODE_SERVER_PASSWORD: "t", OPENCODE_CONFIG_DIR: config, OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_PERMISSION: JSON.stringify(baselinePermission()) },
+    env: { ...env, ...(gitBash() && { SHELL: gitBash() }), OPENCODE_SERVER_PASSWORD: "t", ...opencodeEnvironment(config, env), OPENCODE_PERMISSION: JSON.stringify(baselinePermission()) },
   });
   oc.stderr.resume(); // never let a full pipe stall the server
   stop = () => killProcessGroup(oc.pid, "SIGKILL");
@@ -70,6 +73,7 @@ afterAll(async () => {
 
 /** One model step calling `tool` under Cheap Agent's ruleset for this repo; resolves to the tool's outcome. */
 async function call(tool: string, args: Record<string, unknown>, extraExact: string[] = [], onBlockedCommand: "ask" | "deny" = "deny") {
+  lastOutput = "";
   llm.script({ tool, args } as Reply);
   const { scripts, exact } = projectScripts(repo.dir);
   const permission = workerRuleset({ scripts, exact: [...exact, "node check.mjs", ...extraExact], allowCommands: ["echo allowed-by-config"], linked: ["node_modules"], onBlockedCommand });
@@ -88,7 +92,10 @@ async function call(tool: string, args: Record<string, unknown>, extraExact: str
     }
     if (e.type === "message.part.updated" && e.properties.part.type === "tool") {
       const state = e.properties.part.state;
-      if (state.status === "completed") outcome = "allowed";
+      if (state.status === "completed") {
+        outcome = "allowed";
+        lastOutput = state.output;
+      }
       if (state.status === "error" && outcome.startsWith("asked:")) continue;
       if (state.status === "error") outcome = /rule which prevents/.test(state.error) ? "denied" : /unavailable tool/.test(state.error) ? "unavailable" : `error: ${state.error}`;
     }
@@ -162,6 +169,14 @@ test("the project's own scripts, configured allow_commands and read-only git are
   expect(await bash("make check")).toBe("allowed"); // a make target, exactly
   expect(existsSync(join(repo.dir, "make.out"))).toBe(true);
 }, slow(60_000));
+
+test("the worker's shell keeps the user's config home, and OpenCode never installs into either folder", async () => {
+  expect(await bash("echo $XDG_CONFIG_HOME")).toBe("allowed");
+  expect(lastOutput.trim()).toBe(testEnv.XDG_CONFIG_HOME);
+  expect(lastOutput).not.toContain(configHome);
+  expect(existsSync(join(testEnv.XDG_CONFIG_HOME, "opencode", "node_modules"))).toBe(false);
+  expect(readdirSync(join(configHome, "opencode", "node_modules"))).toEqual([]);
+}, slow(30_000));
 
 test("a compound check command is allowed segment by segment, but its curl segment stays denied", async () => {
   const allowed = checkAllows("cd sub && X=1 node check.mjs");

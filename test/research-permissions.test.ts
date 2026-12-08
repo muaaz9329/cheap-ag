@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createOpencodeClient, type Event } from "@opencode-ai/sdk/v2";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { opencodeBinary, writeConfigDir } from "../src/opencode.js";
+import { opencodeBinary, opencodeEnvironment, writeConfigDir } from "../src/opencode.js";
 import { baselinePermission, researchRuleset } from "../src/permissions.js";
 import { gitBash, killProcessGroup } from "../src/platform.js";
 import { RESEARCH_AGENT } from "../src/research.js";
@@ -36,7 +36,7 @@ beforeAll(async () => {
   rmSync(join(config, "tools"), { recursive: true });
   const oc = spawn(opencodeBinary(), ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
     detached: true,
-    env: { ...env, ...(gitBash() && { SHELL: gitBash() }), OPENCODE_SERVER_PASSWORD: "t", OPENCODE_CONFIG_DIR: config, OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_PERMISSION: JSON.stringify(baselinePermission()) },
+    env: { ...env, ...(gitBash() && { SHELL: gitBash() }), OPENCODE_SERVER_PASSWORD: "t", ...opencodeEnvironment(config, env), OPENCODE_PERMISSION: JSON.stringify(baselinePermission()) },
   });
   oc.stderr.resume(); // never let a full pipe stall the server
   stop = () => killProcessGroup(oc.pid, "SIGKILL");

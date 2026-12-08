@@ -1,8 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { arch } from "node:os";
+import { arch, homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { localServer, ollamaEndpoint } from "./config.js";
 import type { Provider } from "./credentials.js";
@@ -96,6 +96,9 @@ export const FINISH_TOOL_SOURCE = `export default {
 export const SECRETS_PLUGIN = `const SECRET = /(^|[\\\\/])\\.env(?!\\.(example|sample)$)[^\\\\/]*$/;
 
 export const CheapagSecrets = async () => ({
+  "shell.env": async (input, output) => {
+    if (process.env.CHEAPAG_USER_CONFIG_HOME) output.env.XDG_CONFIG_HOME = process.env.CHEAPAG_USER_CONFIG_HOME;
+  },
   "tool.execute.after": async (input, output) => {
     if (input.tool !== "grep" || typeof output.output !== "string") return;
     let file = "";
@@ -116,22 +119,74 @@ export const CheapagSecrets = async () => ({
 });
 `;
 
-/** Cheap Agent's own OpenCode config dir: worker and research agents, finish tool, secrets plugin, model pins and options. */
-export function writeConfigDir(dir: string, config: string) {
-  mkdirSync(join(dir, "agents"), { recursive: true });
-  mkdirSync(join(dir, "tools"), { recursive: true });
-  mkdirSync(join(dir, "plugins"), { recursive: true });
+/** Cheap Agent's own config home beside its config folder: OpenCode's global folder lives under it, not the user's. */
+export function opencodeConfigHome(configDir: string) {
+  return join(dirname(configDir), "opencode-home");
+}
+
+/** Seeds the install OpenCode would otherwise run in `dir`; neither generated file imports the plugin. */
+function seedConfigInstall(dir: string) {
   // node_modules + package-lock.json listing @opencode-ai/plugin make OpenCode skip its npm install of it into this dir (core/src/npm.ts); neither generated file imports it
   mkdirSync(join(dir, "node_modules"), { recursive: true });
   writeFileSync(
     join(dir, "package-lock.json"),
     JSON.stringify({ name: "cheapag-opencode", lockfileVersion: 3, requires: true, packages: { "": { dependencies: { "@opencode-ai/plugin": OPENCODE_PIN } } } }),
   );
+}
+
+/** Cheap Agent's own OpenCode config dir: worker and research agents, finish tool, secrets plugin, model pins and options. */
+export function writeConfigDir(dir: string, config: string) {
+  mkdirSync(join(dir, "agents"), { recursive: true });
+  mkdirSync(join(dir, "tools"), { recursive: true });
+  mkdirSync(join(dir, "plugins"), { recursive: true });
+  seedConfigInstall(dir);
+  seedConfigInstall(join(opencodeConfigHome(dir), "opencode"));
   writeFileSync(join(dir, "agents", "cheapag-worker.md"), WORKER_PROMPT);
   writeFileSync(join(dir, "agents", "cheapag-research.md"), RESEARCH_PROMPT);
   writeFileSync(join(dir, "tools", "finish.ts"), FINISH_TOOL_SOURCE);
   writeFileSync(join(dir, "plugins", "cheapag-secrets.js"), SECRETS_PLUGIN);
   writeFileSync(join(dir, "opencode.json"), config);
+}
+
+const OPENCODE_CONFIG_DIR = "OPENCODE_CONFIG_DIR";
+const OPENCODE_DISABLE_PROJECT_CONFIG = "OPENCODE_DISABLE_PROJECT_CONFIG";
+const XDG_CONFIG_HOME = "XDG_CONFIG_HOME";
+const CHEAPAG_USER_CONFIG_HOME = "CHEAPAG_USER_CONFIG_HOME";
+
+/** The server's config environment, leaving the user's real config home for the shell commands the worker runs. */
+export function opencodeEnvironment(
+  configDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+  home = homedir(),
+) {
+  return {
+    [OPENCODE_CONFIG_DIR]: configDir,
+    [OPENCODE_DISABLE_PROJECT_CONFIG]: "1",
+    [XDG_CONFIG_HOME]: opencodeConfigHome(configDir),
+    [CHEAPAG_USER_CONFIG_HOME]: env[XDG_CONFIG_HOME] || join(home, ".config"),
+  };
+}
+
+const PLUGIN_PACKAGE = "@opencode-ai/plugin";
+
+/** Whether `dir`'s lock file lists the plugin OpenCode installs; a missing or bad lock does not. */
+function lockListsPlugin(dir: string) {
+  try {
+    const lock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8")) as {
+      packages?: { ""?: { dependencies?: Record<string, unknown> } };
+    };
+    return Boolean(lock.packages?.[""]?.dependencies?.[PLUGIN_PACKAGE]);
+  } catch {
+    // a missing or unreadable lock file is an install that never finished
+    return false;
+  }
+}
+
+/** The user-level OpenCode config folder whose plugin install never finished, if any. */
+export function unfinishedOpencodeInstall(home = homedir()): string | undefined {
+  const dir = join(home, ".opencode");
+  if (existsSync(join(dir, "node_modules")) && !lockListsPlugin(dir)) return dir;
+  return undefined;
 }
 
 const COMMAND_CODE = {
@@ -277,8 +332,7 @@ function spawnServer(configDir: string, password: string) {
       env: {
         ...process.env,
         OPENCODE_SERVER_PASSWORD: password,
-        OPENCODE_CONFIG_DIR: configDir,
-        OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+        ...opencodeEnvironment(configDir),
         // its own session database beside the user's (relative to OpenCode's data dir, where the shared auth.json stays): a newer
         // OpenCode installed by the user migrates opencode.db to a schema 1.19 refuses to start on ("has no session table")
         OPENCODE_DB,

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { createOpencodeClient, type Event } from "@opencode-ai/sdk/v2";
 import { expect, onTestFinished, test } from "vitest";
-import { opencodeBinary } from "../src/opencode.js";
+import { opencodeBinary, opencodeEnvironment } from "../src/opencode.js";
 import { killProcessGroup } from "../src/platform.js";
 import { callText, slow, startServer, tempRepo } from "./harness.js";
 
@@ -68,10 +68,11 @@ live("abort on a real session: observed event sequence", async () => {
   expect(await callText(server.client, "ping")).toMatch(/^OK .* provider=openrouter via=login preset=\w+$/);
 
   // a second, test-owned OpenCode on the config ping just generated, so the test holds the password
+  const config = join(repo.dir, ".cheapag", "opencode");
   const opencode = spawn(opencodeBinary(), ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
     detached: true,
     // same hermetic credential store the server uses
-    env: { ...process.env, XDG_DATA_HOME: join(server.home, "data"), OPENCODE_SERVER_PASSWORD: "live", OPENCODE_CONFIG_DIR: join(repo.dir, ".cheapag", "opencode"), OPENCODE_DISABLE_PROJECT_CONFIG: "1" },
+    env: { ...process.env, XDG_DATA_HOME: join(server.home, "data"), OPENCODE_SERVER_PASSWORD: "live", ...opencodeEnvironment(config, process.env) },
   });
   onTestFinished(() => killProcessGroup(opencode.pid, "SIGKILL"));
   const url = await new Promise<string>((resolve, reject) => {

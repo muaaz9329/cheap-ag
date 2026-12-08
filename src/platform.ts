@@ -82,6 +82,21 @@ export function which(name: string, platform: NodeJS.Platform = process.platform
   return undefined;
 }
 
+/** The environment variables that point at Git for Windows' installer default folders. */
+const GIT_BASH_FOLDER_VARIABLES = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] as const;
+
+/** The first bash.exe in a default Git for Windows install folder that `env` names, or undefined. */
+function defaultGitBash(env: NodeJS.ProcessEnv): string | undefined {
+  for (const variable of GIT_BASH_FOLDER_VARIABLES) {
+    const root = env[variable];
+    if (!root) continue;
+    const folder = variable === "LOCALAPPDATA" ? join(root, "Programs") : root;
+    const bash = join(folder, "Git", "bin", "bash.exe");
+    if (existsSync(bash)) return bash;
+  }
+  return undefined;
+}
+
 /**
  * Git for Windows' bash, for running bash-syntax commands on Windows. Never a bare `bash` from PATH: on Windows that
  * can be WSL's System32\bash.exe, which resolves Windows paths differently.
@@ -92,10 +107,12 @@ export function gitBash(platform: NodeJS.Platform = process.platform, env: NodeJ
   const override = env.CLAUDE_CODE_GIT_BASH_PATH;
   if (override && existsSync(override)) return override;
   const git = which("git", platform, env);
-  if (!git) return undefined;
-  // Git for Windows: git.exe in <Git>\cmd, bash.exe in <Git>\bin
-  const bash = join(dirname(git), "..", "bin", "bash.exe");
-  return existsSync(bash) ? bash : undefined;
+  if (git) {
+    // Git for Windows: git.exe in <Git>\cmd, bash.exe in <Git>\bin
+    const bash = join(dirname(git), "..", "bin", "bash.exe");
+    if (existsSync(bash)) return bash;
+  }
+  return defaultGitBash(env);
 }
 
 /** Double-quotes an argument Node will re-split under `shell: true` on Windows. */

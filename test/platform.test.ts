@@ -58,6 +58,15 @@ const gitInstall = (withBash = true) => {
   return { dir: d, bin, path: cmd };
 };
 
+// Git for Windows' installer default layouts: <ProgramFiles>\Git and <LOCALAPPDATA>\Programs\Git
+const defaultGitInstall = (variable: string, middle: string[]) => {
+  const d = tempDir();
+  const bin = join(d, ...middle, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "bash.exe"), "");
+  return { dir: d, bin, env: { [variable]: d } };
+};
+
 test("gitBash is undefined off Windows", () => {
   expect(gitBash("darwin", { PATH: "/usr/bin" })).toBeUndefined();
 });
@@ -73,6 +82,34 @@ test("gitBash prefers CLAUDE_CODE_GIT_BASH_PATH when it exists", () => {
   expect(gitBash("win32", { PATH: path, CLAUDE_CODE_GIT_BASH_PATH: join(dir, "custom-bash.exe") })).toBe(join(dir, "custom-bash.exe"));
   // a stale override that is not there falls back to the derived path
   expect(gitBash("win32", { PATH: path, CLAUDE_CODE_GIT_BASH_PATH: join(dir, "gone.exe") })).toBe(join(bin, "bash.exe"));
+});
+
+test("gitBash finds bash under ProgramFiles when git is not on the PATH", () => {
+  const { bin, env } = defaultGitInstall("ProgramFiles", ["Git"]);
+  expect(gitBash("win32", env)).toBe(join(bin, "bash.exe"));
+});
+
+test("gitBash finds bash under LOCALAPPDATA\\Programs", () => {
+  const { bin, env } = defaultGitInstall("LOCALAPPDATA", ["Programs", "Git"]);
+  expect(gitBash("win32", env)).toBe(join(bin, "bash.exe"));
+});
+
+test("gitBash prefers bash beside git on the PATH over the default folders", () => {
+  const { dir, bin, path } = gitInstall();
+  const defaultBin = join(dir, "ProgramFiles", "Git", "bin");
+  mkdirSync(defaultBin, { recursive: true });
+  writeFileSync(join(defaultBin, "bash.exe"), "");
+  const env = { PATH: path, ProgramFiles: join(dir, "ProgramFiles") };
+  expect(gitBash("win32", env)).toBe(join(bin, "bash.exe"));
+});
+
+test("gitBash falls back to a default folder when git has no bash.exe beside it", () => {
+  const { dir, path } = gitInstall(false);
+  const bin = join(dir, "LOCALAPPDATA", "Programs", "Git", "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "bash.exe"), "");
+  const env = { PATH: path, LOCALAPPDATA: join(dir, "LOCALAPPDATA") };
+  expect(gitBash("win32", env)).toBe(join(bin, "bash.exe"));
 });
 
 test("gitBash is undefined when git or its bash.exe is missing", () => {

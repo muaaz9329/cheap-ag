@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createOpencodeClient } from "@opencode-ai/sdk/v2";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
-import { opencodeBinary } from "../src/opencode.js";
+import { opencodeBinary, opencodeEnvironment, writeConfigDir } from "../src/opencode.js";
 import { killProcessGroup } from "../src/platform.js";
 import { openSession } from "../src/worker.js";
 import { startFakeLlm } from "./fake-llm.js";
@@ -26,15 +26,13 @@ beforeAll(async () => {
   llm = await startFakeLlm();
   const { home, env } = hermeticHome({ openrouter: "sk-or-v1-fakefakefakefakefakefake" });
   const config = join(home, "oc");
-  mkdirSync(join(config, "agents"), { recursive: true });
-  writeFileSync(join(config, "agents", "cheapag-worker.md"), "---\ndescription: worker\nmode: primary\n---\nYou implement plan steps.\n");
-  writeFileSync(join(config, "opencode.json"), JSON.stringify({
+  writeConfigDir(config, JSON.stringify({
     small_model: `openrouter/${FLASH}`,
     provider: { openrouter: { options: { baseURL: llm.url }, models: { [FLASH]: {}, [QWEN]: {} } } },
   }));
   const oc = spawn(opencodeBinary(), ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
     detached: true,
-    env: { ...env, OPENCODE_SERVER_PASSWORD: "t", OPENCODE_CONFIG_DIR: config, OPENCODE_DISABLE_PROJECT_CONFIG: "1" },
+    env: { ...env, OPENCODE_SERVER_PASSWORD: "t", ...opencodeEnvironment(config, env) },
   });
   oc.stderr.resume();
   kill = () => killProcessGroup(oc.pid, "SIGKILL");
