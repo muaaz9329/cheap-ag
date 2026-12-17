@@ -162,10 +162,11 @@ export function opencodeEnvironment(
   return {
     [OPENCODE_CONFIG_DIR]: configDir,
     [OPENCODE_DISABLE_PROJECT_CONFIG]: "1",
-    // OpenCode reads the user's global ~/.claude/CLAUDE.md and ~/.claude/skills as instructions: private to the user's
-    // own Claude Code, they must never reach the worker's provider
+    // OpenCode reads the user's global ~/.claude/CLAUDE.md, ~/.claude/skills and ~/.agents/skills (shared by Codex and
+    // other agents) as instructions: private to the user's own tools, they must never reach the worker's provider
     OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: "1",
     OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "1",
+    OPENCODE_DISABLE_EXTERNAL_SKILLS: "1",
     [XDG_CONFIG_HOME]: opencodeConfigHome(configDir),
     [CHEAPAG_USER_CONFIG_HOME]: env[XDG_CONFIG_HOME] || join(home, ".config"),
   };
