@@ -309,6 +309,8 @@ test("the server's config environment points OpenCode at cheapag's home and keep
   expect(opencodeEnvironment(dir, { XDG_CONFIG_HOME: userConfigHome }, home)).toEqual({
     OPENCODE_CONFIG_DIR: dir,
     OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+    OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: "1",
+    OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "1",
     XDG_CONFIG_HOME: opencodeConfigHome(dir),
     CHEAPAG_USER_CONFIG_HOME: userConfigHome,
   });
