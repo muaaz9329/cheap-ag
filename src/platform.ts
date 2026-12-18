@@ -40,6 +40,19 @@ export function opencodePlatform() {
   return { os, binary: os === "windows" ? "opencode.exe" : "opencode" };
 }
 
+/**
+ * Drops PSModulePath on Windows: OpenCode 1.19.0 unpacks ripgrep with Windows PowerShell 5.1, and an inherited
+ * PowerShell 7 PSModulePath makes 5.1 load PowerShell 7's Microsoft.PowerShell.Archive, whose Expand-Archive fails.
+ * shortcut: the worker's shell loses a customised PSModulePath too, restore it in the shell.env hook if someone needs it
+ */
+export function withoutPowerShellModulePath(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  if (platform !== "win32") return env;
+  return Object.fromEntries(Object.entries(env).filter(([key]) => key.toLowerCase() !== "psmodulepath"));
+}
+
 /** Signals a whole process group (a child spawned `detached`), ignoring one that is already gone. */
 export function killProcessGroup(pid: number | undefined, signal: NodeJS.Signals = "SIGTERM") {
   if (!pid) return;

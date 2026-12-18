@@ -5,7 +5,7 @@ import { createOpencodeClient, type Event } from "@opencode-ai/sdk/v2";
 import { expect, onTestFinished, test } from "vitest";
 import { consentGate, writeConsent } from "../src/consent.js";
 import { opencodeBinary, opencodeEnvironment, writeConfigDir } from "../src/opencode.js";
-import { killProcessGroup } from "../src/platform.js";
+import { killProcessGroup, withoutPowerShellModulePath } from "../src/platform.js";
 import { startFakeLlm } from "./fake-llm.js";
 import { hermeticHome, slow, tempRepo } from "./harness.js";
 
@@ -35,7 +35,7 @@ async function openRouterRequests(
   }));
   const oc = spawn(opencodeBinary(), ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
     detached: true,
-    env: { ...env, OPENCODE_SERVER_PASSWORD: "t", ...opencodeEnvironment(dir, env) },
+    env: { ...withoutPowerShellModulePath(env), OPENCODE_SERVER_PASSWORD: "t", ...opencodeEnvironment(dir, env) },
   });
   oc.stderr.resume();
   const kill = () => killProcessGroup(oc.pid, "SIGKILL");

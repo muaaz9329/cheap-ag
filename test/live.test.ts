@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createOpencodeClient, type Event } from "@opencode-ai/sdk/v2";
 import { expect, onTestFinished, test } from "vitest";
 import { opencodeBinary, opencodeEnvironment } from "../src/opencode.js";
-import { killProcessGroup } from "../src/platform.js";
+import { killProcessGroup, withoutPowerShellModulePath } from "../src/platform.js";
 import { callText, slow, startServer, tempRepo } from "./harness.js";
 
 /**
@@ -72,7 +72,7 @@ live("abort on a real session: observed event sequence", async () => {
   const opencode = spawn(opencodeBinary(), ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
     detached: true,
     // same hermetic credential store the server uses
-    env: { ...process.env, XDG_DATA_HOME: join(server.home, "data"), OPENCODE_SERVER_PASSWORD: "live", ...opencodeEnvironment(config, process.env) },
+    env: { ...withoutPowerShellModulePath(process.env), XDG_DATA_HOME: join(server.home, "data"), OPENCODE_SERVER_PASSWORD: "live", ...opencodeEnvironment(config, process.env) },
   });
   onTestFinished(() => killProcessGroup(opencode.pid, "SIGKILL"));
   const url = await new Promise<string>((resolve, reject) => {

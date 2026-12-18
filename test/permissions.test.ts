@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { opencodeBinary, opencodeConfigHome, opencodeEnvironment, writeConfigDir } from "../src/opencode.js";
 import { baselinePermission, projectScripts, workerRuleset } from "../src/permissions.js";
 import { checkAllows } from "../src/verify.js";
-import { gitBash, killProcessGroup, link } from "../src/platform.js";
+import { gitBash, killProcessGroup, link, withoutPowerShellModulePath } from "../src/platform.js";
 import { startFakeLlm, type Reply } from "./fake-llm.js";
 import { hermeticHome, slow, tempRepo } from "./harness.js";
 
@@ -49,7 +49,7 @@ beforeAll(async () => {
   rmSync(join(config, "tools"), { recursive: true });
   const oc = spawn(opencodeBinary(), ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
     detached: true,
-    env: { ...env, ...(gitBash() && { SHELL: gitBash() }), OPENCODE_SERVER_PASSWORD: "t", ...opencodeEnvironment(config, env), OPENCODE_PERMISSION: JSON.stringify(baselinePermission()) },
+    env: { ...withoutPowerShellModulePath(env), ...(gitBash() && { SHELL: gitBash() }), OPENCODE_SERVER_PASSWORD: "t", ...opencodeEnvironment(config, env), OPENCODE_PERMISSION: JSON.stringify(baselinePermission()) },
   });
   oc.stderr.resume(); // never let a full pipe stall the server
   stop = () => killProcessGroup(oc.pid, "SIGKILL");
