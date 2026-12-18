@@ -152,11 +152,26 @@ export async function delegate(req: DelegateRequest, ctx: WorkerContext): Promis
   if (groups.length === 1) {
     const one = runGroup({ ...shared, group: groups[0], batch: null });
     void one.done.finally(release);
-    return input.wait === false ? renderJob(one.record()) : one.outcome;
+    return input.wait === false ? unreportedJob(one.record()) : one.outcome;
   }
   const run = runBatch(groups, shared);
   void run.all.catch(() => {}).finally(release);
-  return input.wait === false ? run.render() : run.look(false, ctx.progress);
+  return input.wait === false ? unreportedBatch(run.render()) : run.look(false, ctx.progress);
+}
+
+const NOT_REPORTED = "nothing reports these jobs when they settle or go BLOCKED: wait now";
+
+/** A wait=false job is RUNNING with nobody told when it settles, so the result says to wait. */
+function unreportedJob(record: JobRecord): string {
+  return [renderJob(record), NOT_REPORTED, `next: jobs(action="wait", job="${record.job}")`].join("\n");
+}
+
+/** The batch block already ends with its own `next: ... wait` line; the notice goes just before it. */
+function unreportedBatch(block: string): string {
+  const lines = block.split("\n");
+  const hasNext = lines[lines.length - 1].startsWith("next:");
+  lines.splice(hasNext ? lines.length - 1 : lines.length, 0, NOT_REPORTED);
+  return lines.join("\n");
 }
 
 type Shared = { root: string; input: DelegateInput; plan: Plan; config: Config; route: Route; opencode: Opencode; provider: Provider; progress: Progress };

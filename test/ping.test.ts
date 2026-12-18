@@ -55,6 +55,14 @@ test("delegate and research load upfront in Claude Code, with descriptions that 
   for (const t of tools.filter((t) => !["delegate", "research"].includes(t.name))) expect(t._meta?.["anthropic/alwaysLoad"]).toBeUndefined();
 });
 
+test("delegate's wait description says nothing reports a wait:false job, so call jobs wait next", async () => {
+  const { tools } = await server.client.listTools();
+  const wait = (tools.find((t) => t.name === "delegate")!.inputSchema.properties as Record<string, { description: string }>).wait;
+  expect(wait.description).toBe(
+    'Default true, keep it: returns when every group settles or one is BLOCKED. false: returns RUNNING at once and nothing reports the job later, so call jobs(action="wait") next, not a later check-in',
+  );
+});
+
 test("ping with no worker credentials fails with setup instructions", async () => {
   expect(await callText(server.client, "ping")).toBe(
     "FAIL reason: no worker provider; run npx cheap-agent login",

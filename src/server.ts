@@ -179,7 +179,7 @@ export async function serve(host: "claude" | "codex" = "claude") {
         source: z.string().max(8000).optional().describe("The user's request or the issue text, verbatim, or the repo-relative path of a file holding it. The worker checks the task against it and reports where they disagree"),
         difficulty: z.enum(DIFFICULTIES).optional().describe("Time an engineer new to the code needs: easy < 15 min, medium < 1 h, hard > 1 h. Picks the worker model; a plan step's difficulty: wins"),
         model: z.string().optional().describe("A worker model to use instead of the default, e.g. after PROVIDER: an id the repo's consent allows, like qwen3.7-plus or opencode-go/qwen3.7-plus"),
-        wait: z.boolean().optional().describe('Default true: return when every group settles or one is BLOCKED. false: return RUNNING at once; then jobs(action="wait")'),
+        wait: z.boolean().optional().describe('Default true, keep it: returns when every group settles or one is BLOCKED. false: returns RUNNING at once and nothing reports the job later, so call jobs(action="wait") next, not a later check-in'),
         root: ROOT,
       },
       _meta: ALWAYS_LOAD,

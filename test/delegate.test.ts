@@ -68,6 +68,8 @@ test("jobs wait with seconds returns the running worker's latest step, then a pl
   const running = await callText(server.client, "delegate", { plan: ".plan/hello.md", steps: "1", wait: false });
   const job = jobOf(running);
   expect(running).toMatch(new RegExp(`^RUNNING ${job} `));
+  expect(running).toContain("nothing reports these jobs when they settle or go BLOCKED: wait now");
+  expect(running).toContain(`next: jobs(action="wait", job="${job}")`);
   const checkin = await callText(server.client, "jobs", { action: "wait", job, seconds: 1 });
   expect(checkin.startsWith(`RUNNING ${job} · `)).toBe(true);
   expect(checkin).toContain('next: jobs(action="wait"');
