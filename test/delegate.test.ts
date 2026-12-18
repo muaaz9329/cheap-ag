@@ -86,7 +86,7 @@ test("a plan under .cheapag/ FAILs clearly before any job", async () => {
 test("brief: a research id or text reaches the worker's prompt; an unknown id FAILs before any job", async () => {
   const done: Action[] = [{ edit: "src/inline.ts", content: "export const inline = 1;\n" }, { finish: { summary: "added", risks: [], review: [], missing: [] } }];
   const { repo, fake, server } = await scenarioWithServer(done);
-  fake.script(...done);
+  fake.script({ edit: "src/inline2.ts", content: "export const inline2 = 1;\n" }, ...done.slice(1));
   const call = async (args: Record<string, unknown>) => ((await server.client.callTool({ name: "delegate", arguments: args })).content as { text: string }[])[0].text;
   // a research log, as research leaves it
   mkdirSync(join(repo.dir, ".cheapag", "jobs", "r5k2q"), { recursive: true });

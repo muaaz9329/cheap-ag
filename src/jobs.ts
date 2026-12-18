@@ -610,6 +610,10 @@ function runGroup(g: GroupRun) {
         // a capped or cancelled job never lands; its worktree is kept
       } else if (result.error) {
         reason = `worker error: ${result.error}`;
+      } else if (!failing && !diff.changed.length) {
+        // an unchanged tree is not an OK: surface the worker's claim so the planner can check it
+        reason = "the worker changed no files";
+        found = report.summary;
       } else if (!failing) { // a verify failure is explained by the error: and tried: sections, not a reason
         // only a fix has a reproduction to check: a feature lands without the without-the-change run
         if (isFix) ({ repro, risk: reproRisk } = await checkRepro(worktree, report.repro, [...cmds, ...(config.test_cmd ? [config.test_cmd] : []), ...config.allow_commands], verified.filter((r) => r.ok).map((r) => r.cmd), diff.changed.map((c) => c.path), kill.signal));
