@@ -167,6 +167,7 @@ Optional. Put a `cheapag.json` in a project:
 | `limits.max_turns` | `25` | The most model rounds (assistant messages with tool calls) the cheap model gets per step. |
 | `limits.repro_by_turns` | `30` | A bug-fix step that has edited nothing by this model round is stopped early (×2 medium, ×3 hard). The default lands past the 25-round cap, so by default the worker runs to its cap; set it lower to stop sooner. |
 | `models` | from setup | Which cheap models to use. Switch with `npx cheap-agent login --preset strongest`. |
+| `openrouter` | not set | OpenRouter only: `{ "quantizations": ["fp8", "bf16"] }` limits routing to hosts serving those quantization formats, alongside the always-on `data_collection: "deny"`. A value no host serves makes the provider reject the request. |
 | `retention` | `{ "unlanded_worktree_days": 2, "job_log_days": 7 }` | Days cleanup keeps an unlanded worktree and a job's log folder. It runs at server start and every hour. |
 
 ## Local model or your own endpoint

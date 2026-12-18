@@ -481,7 +481,9 @@ export async function liveCheck(provider: Provider): Promise<{ ok: boolean; line
     // a local model may first have to load from disk, and Ollama on this machine unloads it when idle
     timeoutMs = isLocalEndpoint(provider.provider) ? LOCAL_CHECK_TIMEOUT_MS : CHECK_TIMEOUT_MS;
     // the throwaway dir has no cheapag.json, so this is the user's config alone
-    const route = fullRoute(provider.provider, effectiveModels(provider.provider, loadConfig(dir)));
+    const config = loadConfig(dir);
+    const models = effectiveModels(provider.provider, config);
+    const route = fullRoute(provider.provider, models, config.openrouter);
     const model = route.implement;
     name = modelName(model);
     // with the route, OpenCode's config pins this model too (on OpenRouter: data collection denied)

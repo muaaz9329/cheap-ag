@@ -366,6 +366,14 @@ test("opencode (Zen) presets: cheapest and balanced implement on Flash, stronges
   expect(modelName(fullRoute("opencode", { implement: "opencode-go/glm-5.3" }).implement)).toBe("opencode/deepseek-v4.1-flash");
 });
 
+test("OpenRouter models carry the quantization filter only when configured; data collection stays denied", () => {
+  const plain = { provider: { data_collection: "deny", sort: "throughput" } };
+  for (const m of routeModels(fullRoute("openrouter"))) expect(m.options).toEqual(plain);
+  const quantized = { provider: { ...plain.provider, quantizations: ["fp8", "bf16"] } };
+  const route = fullRoute("openrouter", {}, { quantizations: ["fp8", "bf16"] });
+  for (const m of routeModels(route)) expect(m.options).toEqual(quantized);
+});
+
 test("effectiveModels: the preset's models, with an explicit models role winning", () => {
   expect(effectiveModels("opencode-go", { preset: "strongest", models: {} })).toEqual(PRESETS["opencode-go"].strongest);
   expect(effectiveModels("opencode-go", { models: { medium: "opencode-go/glm-5.3" } })).toEqual({ medium: "opencode-go/glm-5.3" });
