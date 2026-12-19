@@ -31,6 +31,27 @@ test("models.variants: a map of full model names to efforts loads; a non-string 
     .toThrow('models.variants must map provider/model names to an effort, e.g. {"opencode-go/deepseek-v4.1-flash": "high"}');
 });
 
+test("openrouter.quantizations loads from the user config and the repo's cheapag.json; the repo wins", () => {
+  const filter = ["fp8", "bf16"];
+  expect(loadConfig(setup({ openrouter: { quantizations: filter } }).dir).openrouter)
+    .toEqual({ quantizations: filter });
+  const dir = setup({ openrouter: { quantizations: ["fp8"] } }, { openrouter: { quantizations: ["bf16"] } }).dir;
+  expect(loadConfig(dir).openrouter).toEqual({ quantizations: ["bf16"] });
+});
+
+test("openrouter: a malformed setting is refused", () => {
+  const bad: [object, string][] = [
+    [{ openrouter: [] }, "openrouter must be an object"],
+    [{ openrouter: "fp8" }, "openrouter must be an object"],
+    [{ openrouter: { sort: "throughput" } }, "openrouter only takes quantizations"],
+    [{ openrouter: { quantizations: "fp8" } }, "openrouter.quantizations must be a non-empty list of quantization names"],
+    [{ openrouter: { quantizations: [] } }, "openrouter.quantizations must be a non-empty list of quantization names"],
+    [{ openrouter: { quantizations: [""] } }, "openrouter.quantizations must be a non-empty list of quantization names"],
+    [{ openrouter: { quantizations: ["fp8", 2] } }, "openrouter.quantizations must be a non-empty list of quantization names"],
+  ];
+  for (const [config, message] of bad) expect(() => loadConfig(setup(config).dir)).toThrow(message);
+});
+
 test("on_blocked_command: ask is the default; deny stays; anything else is named", () => {
   expect(loadConfig(setup({}).dir).on_blocked_command).toBe("ask");
   expect(loadConfig(setup({ on_blocked_command: "deny" }).dir).on_blocked_command).toBe("deny");

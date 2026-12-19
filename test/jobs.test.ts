@@ -400,8 +400,40 @@ test("ticket 33: a turn cap during the fixes still escalates once, on its own bu
   expect(readFileSync(join(repo.dir, "src/hello.ts"), "utf8")).toBe("export const hello = 2;\n");
 });
 
+test("a worker that finishes without changing files is a FAIL, not an OK, with its claim in the block", async () => {
+  const { repo, delegate, record } = await scenario({
+    doneWhen: "`node --version` passes",
+    scripts: [[{ finish: { summary: "already done: hello is 2", risks: [], review: [], missing: [] } }]],
+  });
+  const text = await delegate();
+  const job = jobOf(text);
+  expect(text.split("\n")[0]).toMatch(new RegExp(`^FAIL ${job} step=1 files=0 \\+0/-0 tests=pass `));
+  expect(text).toContain("\nreason: the worker changed no files\n");
+  expect(text).toContain("\nsummary: already done: hello is 2\n");
+  expect(text).toContain("\nfound: already done: hello is 2\n");
+  expect(existsSync(join(repo.dir, "src/hello.ts"))).toBe(false);
+  expect(record(job)).toMatchObject({
+    status: "FAIL", landed: false, reason: "the worker changed no files", found: "already done: hello is 2",
+  });
+});
+
+test("a worker that edits a file and passes the checks still ends OK", async () => {
+  const { delegate } = await scenario({
+    doneWhen: "`node check.mjs` passes",
+    scripts: [[
+      { edit: "src/hello.ts", content: "export const hello = 2;\n" }, { tool: "write" },
+      { finish: { summary: "set hello to 2", risks: [], review: [], missing: [] } },
+    ]],
+  });
+  const text = await delegate();
+  expect(text.split("\n")[0]).toMatch(/^OK j\w{4} step=1 files=1 \+1\/-0 tests=pass /);
+});
+
 test("an absolute repo path typed in a task reaches the worker as the worktree path", async () => {
-  const { repo, fake, server } = await scenario({ scripts: [[{ finish: { summary: "ok", risks: [], review: [], missing: [] } }]] });
+  const edit: Action[] = [{ edit: "src/a.ts", content: "x\n" }, { tool: "write" }];
+  const { repo, fake, server } = await scenario({
+    scripts: [[...edit, { finish: { summary: "ok", risks: [], review: [], missing: [] } }]],
+  });
   const text = await callText(server.client, "delegate", { task: `read ${repo.dir}/src/a.ts and report` });
   const job = jobOf(text);
   const prompt = (fake.recorded.prompts[0].parts[0] as { text: string }).text;

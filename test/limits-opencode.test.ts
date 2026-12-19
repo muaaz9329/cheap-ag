@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createOpencodeClient } from "@opencode-ai/sdk/v2";
 import { afterAll, beforeAll, expect, onTestFinished, test } from "vitest";
 import { opencodeBinary, opencodeEnvironment, writeConfigDir } from "../src/opencode.js";
-import { killProcessGroup } from "../src/platform.js";
+import { killProcessGroup, withoutPowerShellModulePath } from "../src/platform.js";
 import { openSession } from "../src/worker.js";
 import { startFakeLlm } from "./fake-llm.js";
 import { hermeticHome, slow, tempRepo } from "./harness.js";
@@ -32,7 +32,7 @@ beforeAll(async () => {
   }));
   const oc = spawn(opencodeBinary(), ["serve", "--hostname", "127.0.0.1", "--port", "0"], {
     detached: true,
-    env: { ...env, OPENCODE_SERVER_PASSWORD: "t", ...opencodeEnvironment(config, env) },
+    env: { ...withoutPowerShellModulePath(env), OPENCODE_SERVER_PASSWORD: "t", ...opencodeEnvironment(config, env) },
   });
   oc.stderr.resume();
   kill = () => killProcessGroup(oc.pid, "SIGKILL");

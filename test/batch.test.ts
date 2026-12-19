@@ -244,7 +244,7 @@ test("a BLOCKED group holds back later groups' landing, without their minute cap
   const { repo, delegate, inRepo, call } = await scenario(
     [{ id: "1", files: "a.txt" }, { id: "2", files: "b.txt" }],
     { "1": writes("a.txt", ASK), "2": writes("b.txt") },
-    { limits: { max_minutes: 0.02 } }, // 1.2 s of working time
+    { limits: { max_minutes: slow(0.02 * 1000) / 1000 } }, // 1.2 s of working time (3.6 s on Windows)
   );
   dir = repo.dir;
   const early = await delegate("1,2");
@@ -254,7 +254,7 @@ test("a BLOCKED group holds back later groups' landing, without their minute cap
   await new Promise<void>((resolve) => {
     const poll = setInterval(() => existsSync(join(dir, ".cheapag", "jobs", two, "diff.patch")) && (clearInterval(poll), resolve()), 20);
   });
-  await new Promise((r) => setTimeout(r, 1500));
+  await new Promise((r) => setTimeout(r, slow(1500))); // longer than the minute cap
   expect(inRepo("b.txt")).toBe(false);
   await call("reply", { job: one, answer: "b" });
   const done = await settle(call, batchOf(early));
@@ -294,6 +294,7 @@ test("wait=false returns every group RUNNING at once; jobs wait follows the batc
     `BATCH ${batch} groups=2 RUNNING=2 landed=0 integration=none cost=$0.000`,
     `RUNNING ${one} step=1 turns=0`,
     `RUNNING ${two} step=2 turns=0`,
+    "nothing reports these jobs when they settle or go BLOCKED: wait now",
     `next: jobs(action="wait", job="${batch}")`,
   ].join("\n"));
   expect(header(await settle(call, batch))).toMatch(/ OK=2 landed=2 /);
@@ -303,7 +304,11 @@ test("jobs wait on a single job: blocks until it settles, returns a BLOCKED one 
   const { call, inRepo } = await scenario([{ id: "1", files: "a.txt" }], { "1": writes("a.txt", { wait: 300 }, ASK) });
   const running = await call("delegate", { plan: ".plan/p.md", steps: "1", wait: false });
   const job = jobsIn(running)[0].job;
-  expect(running).toBe(`RUNNING ${job} step=1 turns=0`);
+  expect(running).toBe([
+    `RUNNING ${job} step=1 turns=0`,
+    "nothing reports these jobs when they settle or go BLOCKED: wait now",
+    `next: jobs(action="wait", job="${job}")`,
+  ].join("\n"));
   const blocked = await call("jobs", { action: "wait", job });
   expect(header(blocked)).toMatch(new RegExp(`^BLOCKED ${job} `));
   expect(await call("jobs", { action: "wait", job })).toBe(blocked); // nothing moves until a reply

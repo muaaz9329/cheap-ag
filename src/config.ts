@@ -1,12 +1,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { PRESET_NAMES, type ModelsConfig, type Preset } from "./routing.js";
+import { PRESET_NAMES, type ModelsConfig, type OpenRouterConfig, type Preset } from "./routing.js";
 
 /** Optional settings: the repo's `cheapag.json` overrides the user's `~/.config/cheapag/config.json` (spec E4). */
 export type Config = {
   test_cmd?: string; integration_cmd?: string; link_dirs: string[]; allow_commands: string[]; limits: Limits; retention: Retention;
-  models: ModelsConfig; preset?: Preset; escalation_skip_at: number; guard_lines: number; hard_tasks: HardTasks; takeover: TakeOver;
+  models: ModelsConfig; openrouter: OpenRouterConfig; preset?: Preset; escalation_skip_at: number; guard_lines: number; hard_tasks: HardTasks; takeover: TakeOver;
   on_blocked_command: OnBlockedCommand;
 };
 /** Whether a command off the allow list pauses the job for the user, or is refused as before (ticket 69). */
@@ -28,6 +28,7 @@ const DEFAULTS: Config = {
   limits: { max_turns: 25, max_minutes: 20, max_cost_usd: 0.5, max_parallel: 3, max_blocked_minutes: 60, repro_by_turns: 30, takeover_calls: 15 },
   retention: { unlanded_worktree_days: 2, job_log_days: 7 },
   models: {}, // the provider's role defaults (src/routing.ts)
+  openrouter: {},
   escalation_skip_at: 0.8,
   guard_lines: 20,
   hard_tasks: "delegate",
@@ -157,6 +158,17 @@ function parseOllama(raw: unknown, file: string): OllamaConfig {
   };
 }
 
+function parseOpenRouter(raw: unknown, file: string): OpenRouterConfig {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(`${file}: openrouter must be an object`);
+  const { quantizations, ...rest } = raw as Record<string, unknown>;
+  if (Object.keys(rest).length) throw new Error(`${file}: openrouter only takes quantizations`);
+  if (quantizations === undefined) return {};
+  const valid = Array.isArray(quantizations) && quantizations.length > 0 &&
+    quantizations.every((v) => typeof v === "string" && v.trim().length > 0);
+  if (!valid) throw new Error(`${file}: openrouter.quantizations must be a non-empty list of quantization names`);
+  return { quantizations: quantizations as string[] };
+}
+
 /** The user config's Ollama endpoint, undefined when none is set; throws on a damaged entry. */
 export function ollamaConfig(): OllamaConfig | undefined {
   const file = userConfigFile();
@@ -178,12 +190,13 @@ export function ollamaEndpoint(): OllamaConfig | undefined {
 
 export function loadConfig(root: string): Config {
   const [mine, repo] = [read(userConfigFile()), read(join(root, "cheapag.json"))];
-  // caps, retention and models merge key by key, so a repo can set one and keep the user's others
+  // caps, retention, models and openrouter merge key by key, so a repo can set one and keep the user's others
   return {
     ...DEFAULTS, ...mine, ...repo,
     limits: { ...DEFAULTS.limits, ...mine.limits, ...repo.limits },
     retention: { ...DEFAULTS.retention, ...mine.retention, ...repo.retention },
     models: { ...mine.models, ...repo.models },
+    openrouter: { ...DEFAULTS.openrouter, ...mine.openrouter, ...repo.openrouter },
   };
 }
 
@@ -202,7 +215,7 @@ function read(file: string): Partial<Omit<Config, "limits" | "retention">> & { l
     throw new Error(`${file} is not valid JSON: ${(err as Error).message}`);
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`${file} must hold a JSON object`);
-  const { test_cmd, integration_cmd, link_dirs, allow_commands, limits, retention, models, escalation_skip_at, guard_lines, hard_tasks, takeover, on_blocked_command, local, ollama, preset, provider } = value as Record<string, unknown>;
+  const { test_cmd, integration_cmd, link_dirs, allow_commands, limits, retention, models, openrouter, escalation_skip_at, guard_lines, hard_tasks, takeover, on_blocked_command, local, ollama, preset, provider } = value as Record<string, unknown>;
   if (provider !== undefined) {
     if (file !== userConfigFile()) throw new Error(`${file}: provider can only be set in ${userConfigFile()}`);
     if (typeof provider !== "string") throw new Error(`${file}: provider must be a provider id, e.g. opencode-go; switch with cheapag provider`);
@@ -245,6 +258,7 @@ function read(file: string): Partial<Omit<Config, "limits" | "retention">> & { l
     throw new Error(`${file}: allow_commands must be a list of commands`);
   }
   if (models !== undefined && (typeof models !== "object" || models === null || Array.isArray(models))) throw new Error(`${file}: models must be an object`);
+  const openrouterConfig = openrouter === undefined ? undefined : parseOpenRouter(openrouter, file);
   const roles = (models ?? {}) as Record<string, unknown>;
   const name = (v: unknown) => typeof v === "string" && /^[\w.-]+\/\S+$/.test(v);
   for (const role of ["implement", "medium", "hard", "research", "escalation"]) {
@@ -289,6 +303,7 @@ function read(file: string): Partial<Omit<Config, "limits" | "retention">> & { l
     limits: caps,
     retention: keep,
     ...(models !== undefined && { models: roles as ModelsConfig }),
+    ...(openrouterConfig !== undefined && { openrouter: openrouterConfig }),
     ...(preset !== undefined && { preset: preset as Preset }),
     ...(escalation_skip_at !== undefined && { escalation_skip_at }),
     ...(guard_lines !== undefined && { guard_lines }),

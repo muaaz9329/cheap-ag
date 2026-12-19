@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { localServer, ollamaEndpoint } from "./config.js";
 import type { Provider } from "./credentials.js";
 import { baselinePermission } from "./permissions.js";
-import { gitBash, killProcessGroup, opencodePlatform } from "./platform.js";
+import { gitBash, killProcessGroup, opencodePlatform, withoutPowerShellModulePath } from "./platform.js";
 import { fullRoute, modelName, routeModels, type Route } from "./routing.js";
 
 const require = createRequire(import.meta.url);
@@ -330,7 +330,7 @@ function spawnServer(configDir: string, password: string) {
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
       env: {
-        ...process.env,
+        ...withoutPowerShellModulePath(process.env),
         OPENCODE_SERVER_PASSWORD: password,
         ...opencodeEnvironment(configDir),
         // its own session database beside the user's (relative to OpenCode's data dir, where the shared auth.json stays): a newer

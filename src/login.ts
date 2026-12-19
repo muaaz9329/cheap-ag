@@ -11,7 +11,7 @@ import {
 import { ollamaModels, type CatalogModel } from "./catalog.js";
 import { detectProvider, LOGIN_COMMAND as LOGIN, PROVIDERS, providerLabel as label, redact, savedProviders, type Provider } from "./credentials.js";
 import { ensureOpencode, OPENCODE_DB, OPENCODE_PIN, opencodeBinary, stopOpencode, unfinishedOpencodeInstall } from "./opencode.js";
-import { runCli } from "./platform.js";
+import { runCli, withoutPowerShellModulePath } from "./platform.js";
 import { select } from "./prompt.js";
 import { installPlugin, stableNode } from "./install.js";
 import { effectiveModels, fullRoute, modelName, presetOf, PRESET_NAMES, PRESETS, ROLES, type ModelsConfig, type Preset } from "./routing.js";
@@ -110,7 +110,10 @@ export async function login(args: string[] = [], { setup = false }: { setup?: bo
     }
 
     // the bundled OpenCode prompts for the key with hidden input and saves it in its own credential store
-    const saved = spawnSync(opencodeBinary(), ["auth", "login", "--provider", picked.id], { stdio: "inherit", env: { ...process.env, OPENCODE_DB } });
+    const saved = spawnSync(opencodeBinary(), ["auth", "login", "--provider", picked.id], {
+      stdio: "inherit",
+      env: { ...withoutPowerShellModulePath(process.env), OPENCODE_DB },
+    });
     if (saved.status !== 0 || !savedProviders().includes(picked.id)) {
       out(`✗ ${picked.label} login was not saved; run ${LOGIN} to try again`);
       return 1;
@@ -481,7 +484,9 @@ export async function liveCheck(provider: Provider): Promise<{ ok: boolean; line
     // a local model may first have to load from disk, and Ollama on this machine unloads it when idle
     timeoutMs = isLocalEndpoint(provider.provider) ? LOCAL_CHECK_TIMEOUT_MS : CHECK_TIMEOUT_MS;
     // the throwaway dir has no cheapag.json, so this is the user's config alone
-    const route = fullRoute(provider.provider, effectiveModels(provider.provider, loadConfig(dir)));
+    const config = loadConfig(dir);
+    const models = effectiveModels(provider.provider, config);
+    const route = fullRoute(provider.provider, models, config.openrouter);
     const model = route.implement;
     name = modelName(model);
     // with the route, OpenCode's config pins this model too (on OpenRouter: data collection denied)
