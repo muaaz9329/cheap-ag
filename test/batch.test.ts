@@ -244,7 +244,7 @@ test("a BLOCKED group holds back later groups' landing, without their minute cap
   const { repo, delegate, inRepo, call } = await scenario(
     [{ id: "1", files: "a.txt" }, { id: "2", files: "b.txt" }],
     { "1": writes("a.txt", ASK), "2": writes("b.txt") },
-    { limits: { max_minutes: 0.02 } }, // 1.2 s of working time
+    { limits: { max_minutes: slow(0.02 * 1000) / 1000 } }, // 1.2 s of working time (3.6 s on Windows)
   );
   dir = repo.dir;
   const early = await delegate("1,2");
@@ -254,7 +254,7 @@ test("a BLOCKED group holds back later groups' landing, without their minute cap
   await new Promise<void>((resolve) => {
     const poll = setInterval(() => existsSync(join(dir, ".cheapag", "jobs", two, "diff.patch")) && (clearInterval(poll), resolve()), 20);
   });
-  await new Promise((r) => setTimeout(r, 1500));
+  await new Promise((r) => setTimeout(r, slow(1500))); // longer than the minute cap
   expect(inRepo("b.txt")).toBe(false);
   await call("reply", { job: one, answer: "b" });
   const done = await settle(call, batchOf(early));
