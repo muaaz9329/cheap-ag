@@ -70,7 +70,9 @@ function repoRoot() {
 
 /** The main and first fallback model the config routes to now (the repo's cheapag.json too, inside one). */
 function currentRoute(provider: Provider) {
-  const route = fullRoute(provider.provider, effectiveModels(provider.provider, loadConfig(repoRoot())));
+  const config = loadConfig(repoRoot());
+  const models = effectiveModels(provider.provider, config);
+  const route = fullRoute(provider.provider, models, config.openrouter);
   return { main: route.implement, fallback: route.fallbacks[0] as WorkerModel | undefined };
 }
 

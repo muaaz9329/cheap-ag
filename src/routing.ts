@@ -14,6 +14,14 @@ type ProviderId = Provider["provider"];
 // verified on OpenCode 1.19.0: options.provider becomes OpenRouter's request-body routing preference, so upstreams that
 // collect data are never used. Every OpenRouter model carries it.
 const OPENROUTER_PRIVATE = { provider: { data_collection: "deny", sort: "throughput" } };
+export type OpenRouterConfig = { quantizations?: string[] };
+
+/** OpenRouter routing options: always deny data collection; the configured quantization filter adds to it. */
+function openRouterOptions(openrouter: OpenRouterConfig = {}): Record<string, unknown> {
+  const quantizations = openrouter.quantizations;
+  if (!quantizations?.length) return OPENROUTER_PRIVATE;
+  return { provider: { ...OPENROUTER_PRIVATE.provider, quantizations: [...quantizations] } };
+}
 
 /**
  * Default models per provider and role (spec: Models and limits): each list is the role's model, then its fallbacks.
@@ -135,8 +143,10 @@ export function presetOf(provider: ProviderId, models: ModelsConfig = {}): Prese
   return (["balanced", "cheapest", "strongest"] as const).find((p) => key(presets[p]) === key(models)) ?? "custom";
 }
 
-const model = (provider: ProviderId, id: string): WorkerModel =>
-  provider === "openrouter" ? { providerID: provider, id, options: OPENROUTER_PRIVATE } : { providerID: provider, id };
+const model = (provider: ProviderId, id: string, openrouter?: OpenRouterConfig): WorkerModel =>
+  provider === "openrouter"
+    ? { providerID: provider, id, options: openRouterOptions(openrouter) }
+    : { providerID: provider, id };
 
 /**
  * The models one job may run. `fallbacks` continue the session, in order, when the current model hits a provider limit;
@@ -178,7 +188,7 @@ export function foreignModels(provider: ProviderId, models: ModelsConfig = {}): 
 }
 
 /** Every model a provider's worker may run, defaults overridden by the config, before the repo's allowlist filters them. */
-export function fullRoute(provider: ProviderId, models: ModelsConfig = {}): Route {
+export function fullRoute(provider: ProviderId, models: ModelsConfig = {}, openrouter: OpenRouterConfig = {}): Route {
   const roles = rolesOf(provider);
   const own = (name?: string) => (name?.startsWith(`${provider}/`) ? name.slice(provider.length + 1) : undefined);
   const ownFallbacks = models.fallback?.map(own).filter((id): id is string => !!id);
@@ -188,7 +198,7 @@ export function fullRoute(provider: ProviderId, models: ModelsConfig = {}): Rout
     const variant = models.variants?.[modelName(m)];
     return variant === undefined ? m : { ...m, variant };
   };
-  const routed = (id: string) => withVariant(model(provider, id));
+  const routed = (id: string) => withVariant(model(provider, id, openrouter));
   const tier = (name?: string) => (own(name) ? routed(own(name)!) : undefined);
   return {
     implement: routed(own(models.implement) ?? roles.implement[0]),

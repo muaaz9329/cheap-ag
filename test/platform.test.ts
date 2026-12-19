@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { gitBash, runCli, which } from "../src/platform.js";
+import { gitBash, runCli, which, withoutPowerShellModulePath } from "../src/platform.js";
 
 let dir: string | undefined;
 afterEach(() => {
@@ -116,4 +116,18 @@ test("gitBash is undefined when git or its bash.exe is missing", () => {
   const { path } = gitInstall(false);
   expect(gitBash("win32", { PATH: path })).toBeUndefined();
   expect(gitBash("win32", { PATH: join(tempDir(), "Git", "cmd") })).toBeUndefined();
+});
+
+test("withoutPowerShellModulePath drops PSModulePath on win32 regardless of case", () => {
+  expect(withoutPowerShellModulePath({ PATH: "/bin", PSModulePath: "C:\\pwsh" }, "win32")).toEqual({ PATH: "/bin" });
+  expect(withoutPowerShellModulePath({ PATH: "/bin", PSMODULEPATH: "C:\\pwsh" }, "win32")).toEqual({ PATH: "/bin" });
+  const env = { PATH: "/bin", HOME: "/home" };
+  expect(withoutPowerShellModulePath(env, "win32")).toEqual(env);
+});
+
+test("withoutPowerShellModulePath returns the env unchanged off Windows", () => {
+  const linux = { PATH: "/bin", PSModulePath: "/pwsh" };
+  expect(withoutPowerShellModulePath(linux, "linux")).toBe(linux);
+  const darwin = { PATH: "/bin", PSModulePath: "/pwsh" };
+  expect(withoutPowerShellModulePath(darwin, "darwin")).toBe(darwin);
 });

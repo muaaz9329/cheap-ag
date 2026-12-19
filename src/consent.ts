@@ -132,7 +132,8 @@ function withZdr(m: WorkerModel): WorkerModel {
  */
 export function consentGate(root: string, provider: Provider["provider"]): { block: string } | { route: Route } {
   const consent = readConsent(root);
-  const full = fullRoute(provider, configuredModels(root, provider));
+  const configured = configuredRoute(root, provider);
+  const full = fullRoute(provider, configured?.models, configured?.openrouter);
   // consent names the provider it was given for: a new login elsewhere needs a new opt-in; so does another route
   if (!consent || consent.provider !== provider || routeMoved(root, consent)) return { block: consentBlock(root, provider, full) };
   const zdr = consent.mode === "zdr-only" && provider === "openrouter";
@@ -158,14 +159,18 @@ export function consentGate(root: string, provider: Provider["provider"]): { blo
   };
 }
 
-/** The config's effective `models` (E4, preset included); a damaged config counts as none here, the job's own config load reports it. */
-function configuredModels(root: string, provider: Provider["provider"]) {
+/** The config's effective `models` and OpenRouter options; a damaged config counts as none here, the job's own load reports it. */
+function configuredRoute(root: string, provider: Provider["provider"]) {
   try {
     const config = loadConfig(root);
-    return effectiveModels(provider, config);
+    return { models: effectiveModels(provider, config), openrouter: config.openrouter };
   } catch {
     return undefined;
   }
+}
+
+function configuredModels(root: string, provider: Provider["provider"]) {
+  return configuredRoute(root, provider)?.models;
 }
 
 export const describe = (c: Consent) => (c.mode === "all" ? "all models" : c.mode === "zdr-only" ? "zero-retention only" : `models ${c.models!.join(", ")}`);
