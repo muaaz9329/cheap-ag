@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { userConfigFile } from "./config.js";
-import { consentGate, describe, readConsent, writeConsent } from "./consent.js";
+import { consentGate, describe, readConsent, writeConsent, type Consent } from "./consent.js";
 import { detectProvider, LOGIN_COMMAND, PROVIDERS, providerLabel, redact, usableProviders, type Provider } from "./credentials.js";
 import { liveCheck, regionHint, setUserKey, unfinishedInstallHint } from "./login.js";
 import { projectRoot } from "./workspace.js";
@@ -73,8 +73,11 @@ export async function provider(args: string[]): Promise<number> {
       // what the user is agreeing to now: the new recipients and their retention, as /cheapag:allow would show them
       const gate = consentGate(root, target);
       const shown = "block" in gate ? gate.block.split("\n").filter((l) => /^(send|retention):/.test(l)) : [];
-      writeConsent(root, { mode: consent.mode, provider: target, approvedAt: new Date().toISOString() });
-      out(`✓ ${basename(root)}: consent moved to ${providerLabel(target)} (${describe(consent)}); it now covers:`);
+      // the global CLAUDE.md was shared with the old provider only, so that yes does not move along
+      const approvedAt = new Date().toISOString();
+      const moved: Consent = { mode: consent.mode, provider: target, approvedAt };
+      writeConsent(root, moved);
+      out(`✓ ${basename(root)}: consent moved to ${providerLabel(target)} (${describe(moved)}); it now covers:`);
       for (const line of shown) out(`  ${line}`);
     }
   }

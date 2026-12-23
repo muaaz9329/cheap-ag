@@ -251,7 +251,7 @@ On its own, no. With a written task from your frontier model, a test it has to p
 The tests check the work, and Cheap Agent runs them. Opus checking every passing change cost three times the tokens and caught nothing in my runs, so it trusts a pass. You still review the diff before you commit.
 
 **Where does my code go?**
-To the provider you picked, only after you run `/cheapag:allow` (`$cheapag:allow` in Codex) in that project, which also shows exactly which models will see it. Your API key stays on your machine, in a hidden prompt and a local credential store, never in chat.
+To the provider you picked, only after you run `/cheapag:allow` (`$cheapag:allow` in Codex) in that project, which also shows exactly which models will see it. The worker never gets your global `~/.claude/CLAUDE.md` unless you say yes when allow asks, per repository. Your API key stays on your machine, in a hidden prompt and a local credential store, never in chat.
 
 **Will it commit or push anything?**
 Never. Changes land uncommitted. Your git, your call.

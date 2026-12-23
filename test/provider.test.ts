@@ -55,6 +55,13 @@ test("switching moves the repo's consent with its mode, shows what it covers, li
   expect((await run([], { config: r.config })).out).toContain("  openrouter  OpenRouter  (in use)");
 }, slow(60_000));
 
+test("switching leaves the shared global CLAUDE.md behind, and does not claim to share it", async () => {
+  const consent = { mode: "all", provider: "opencode-go", shareClaudeMd: true, approvedAt: "" };
+  const r = await run(["openrouter"], { consent });
+  expect(r.out).toContain("consent moved to OpenRouter (all models); it now covers:");
+  expect(r.consent).not.toHaveProperty("shareClaudeMd");
+}, slow(60_000));
+
 test("Ollama needs no login: provider ollama works with only the endpoint set up, and says so when already in use", async () => {
   const only = await run(["ollama"], { logins: {}, config: { ollama: { endpoint: "cloud" } } });
   expect(only.code).toBe(0);

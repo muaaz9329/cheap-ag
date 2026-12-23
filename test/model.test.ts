@@ -63,6 +63,16 @@ test("select: arrows and Enter, Enter alone, a number jumps, and the terminal is
   expect(await drive("2\r").picked).toBe(1);
 });
 
+test("select: a redraw clears every line of a question that wraps", async () => {
+  const input = Object.assign(new PassThrough(), { setRawMode: vi.fn(), isTTY: true }) as any;
+  let screen = "";
+  const output = { columns: 80, write: (text: string) => (screen += text) } as any;
+  const picked = select("q".repeat(87), [{ label: "a" }, { label: "b" }], 0, { input, output });
+  setImmediate(() => input.write("\x1b[B\r"));
+  expect(await picked).toBe(1);
+  expect(screen).toContain("\x1b[4A\x1b[J"); // two question lines, two options
+});
+
 test("select: Ctrl-C restores the terminal and exits 130", async () => {
   const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
   onTestFinished(() => void exit.mockRestore());

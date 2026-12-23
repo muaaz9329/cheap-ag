@@ -130,3 +130,12 @@ test("cheapag status shows the prefix of this repo's last Claude Code session, f
   expect(run({ CLAUDE_CONFIG_DIR: config })).toMatch(/\nclaude prefix: 18\.4k tokens on the first turn of the last session here \(\d{4}-\d\d-\d\d\);.*\nclaude cache: 2 requests, 93% of input from cache, 1h TTL\n/);
   expect(run({ CLAUDE_CONFIG_DIR: join(config, "none") })).not.toContain("claude prefix"); // no transcript: nothing printed
 });
+
+test("cheapag status says when the global CLAUDE.md is shared", () => {
+  const { repo, env, status } = setup({ "opencode-go": "k" });
+  const home = join(env.XDG_CONFIG_HOME, "..");
+  mkdirSync(join(home, ".claude"));
+  writeFileSync(join(home, ".claude", "CLAUDE.md"), "# Mine\n");
+  allowRepo(repo.dir, { ...env, HOME: home, USERPROFILE: home }, ["--share-claude-md"]);
+  expect(status()).toContain("consent: all models, global CLAUDE.md shared (since ");
+});
