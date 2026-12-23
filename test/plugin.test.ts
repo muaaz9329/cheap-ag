@@ -70,6 +70,16 @@ test("skills: plan-writing for Claude; status, and user-only allow, clean and ho
   }
 });
 
+test("the allow skill asks about the global CLAUDE.md, and re-runs allow only on the user's yes", () => {
+  const { front, body } = skill("allow");
+  expect(front.description).toContain("--share-claude-md");
+  expect(front["argument-hint"]).toContain("--share-claude-md");
+  expect(body).toContain("`? your global ~/.claude/CLAUDE.md is not sent`");
+  const rerun = `npx -y cheap-agent@${version} allow $ARGUMENTS --share-claude-md`;
+  expect(body).toContain(`Only on a yes, run \`${rerun}\` once`);
+  expect(body).toContain("Apart from the one re-run after the user's own yes, do not run");
+});
+
 test("skills work in Codex: user-only skills stay implicit-off, and every npx line has a manual fallback", () => {
   // Codex's equivalent of disable-model-invocation: true, so its model never starts these on its own
   for (const name of ["allow", "clean", "hook", "model", "provider"]) {

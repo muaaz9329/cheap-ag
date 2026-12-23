@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { PassThrough } from "node:stream";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { acceptRoute } from "../src/consent.js";
+import { allow } from "../src/allow.js";
+import { acceptRoute, describe, type Consent } from "../src/consent.js";
 import { startFakeOpencode } from "./fake-opencode.js";
 import { allowRepo, callText, hermeticHome as makeHome, homeEnv, serverEntry, startServer, tempRepo, type Logins } from "./harness.js";
 
@@ -194,4 +196,113 @@ test("cheapag allow adds .cheapag/ to .git/info/exclude once, not again on a sec
   expect(allowRepo(repo.dir, env)).toContain(".cheapag/ added to .git/info/exclude");
   allowRepo(repo.dir, env);
   expect(readFileSync(exclude, "utf8").split("\n").filter((l) => l === ".cheapag/")).toHaveLength(1);
+});
+
+const USAGE = "✗ usage: cheapag allow [--zdr-only | --models <provider/model,…>] " +
+  "[--share-claude-md | --no-share-claude-md]\n";
+const SHARED = "✓ your global ~/.claude/CLAUDE.md goes to the worker too (this repo only)";
+const NOT_SHARED = "  your global ~/.claude/CLAUDE.md is not sent";
+const UNASKED = "? your global ~/.claude/CLAUDE.md is not sent; " +
+  "allow --share-claude-md lets the worker read it for this repo";
+const FLASH = "opencode-go/deepseek-v4.1-flash";
+
+/** A repo and a home whose global CLAUDE.md holds `claudeMd` (undefined: no file). */
+function shareScenario(claudeMd?: string) {
+  const repo = tempRepo();
+  onTestFinished(repo.cleanup);
+  const { home, env } = hermeticHome({ "opencode-go": "k" });
+  if (claudeMd !== undefined) {
+    mkdirSync(join(home, ".claude"));
+    writeFileSync(join(home, ".claude", "CLAUDE.md"), claudeMd);
+  }
+  const userEnv: Record<string, string> = { ...env, HOME: home, USERPROFILE: home };
+  const record = (): Consent =>
+    JSON.parse(readFileSync(join(repo.dir, ".cheapag", "consent.json"), "utf8"));
+  const run = (...args: string[]) => allowRepo(repo.dir, userEnv, args).split("\n");
+  return { repo, userEnv, record, run };
+}
+
+test.each([
+  [["--share-claude-md"], "all models", { mode: "all" }],
+  [["--share-claude-md", "--zdr-only"], "zero-retention only", { mode: "zdr-only" }],
+  [["--zdr-only", "--share-claude-md"], "zero-retention only", { mode: "zdr-only" }],
+  [["--models", FLASH, "--share-claude-md"], `models ${FLASH}`, { mode: "models", models: [FLASH] }],
+  [["--share-claude-md", "--models", FLASH], `models ${FLASH}`, { mode: "models", models: [FLASH] }],
+])("allow %j records and prints that the global CLAUDE.md is shared", (args, mode, expected) => {
+  const { repo, record, run } = shareScenario("# Mine\n");
+  const lines = run(...args);
+  expect(lines[0]).toBe(
+    `✓ ${repo.dir}: code may go to OpenCode Go (${mode}, global CLAUDE.md shared)`,
+  );
+  expect(lines[1]).toBe(SHARED);
+  expect(record()).toMatchObject({ ...expected, shareClaudeMd: true });
+});
+
+test("a later no, or a run that could not ask, turns sharing off again", () => {
+  const { record, run } = shareScenario("# Mine\n");
+  run("--share-claude-md");
+  expect(run("--no-share-claude-md", "--zdr-only")[1]).toBe(NOT_SHARED);
+  expect(record()).not.toHaveProperty("shareClaudeMd");
+  run("--share-claude-md");
+  expect(run()[1]).toBe(UNASKED);
+  expect(record()).not.toHaveProperty("shareClaudeMd");
+});
+
+test.each([["no", undefined], ["an empty", ""]])(
+  "with %s global CLAUDE.md, allow prints and records nothing about it",
+  (_, claudeMd) => {
+    const { record, run } = shareScenario(claudeMd);
+    for (const args of [[], ["--share-claude-md"], ["--no-share-claude-md"]]) {
+      expect(run(...args).join("\n")).not.toContain("CLAUDE.md");
+      expect(record()).not.toHaveProperty("shareClaudeMd");
+    }
+  },
+);
+
+test.each([
+  [["--share-claude-md", "--no-share-claude-md"]],
+  [["--share-claude-md", "--everything"]],
+  [["--models", "--share-claude-md"]],
+])("allow %j is a usage error and records nothing", (args) => {
+  const { repo, userEnv } = shareScenario("# Mine\n");
+  const failure = { status: 1, stdout: Buffer.from(USAGE) };
+  expect(() => allowRepo(repo.dir, userEnv, args)).toThrow(expect.objectContaining(failure));
+  expect(existsSync(join(repo.dir, ".cheapag", "consent.json"))).toBe(false);
+});
+
+test.each([
+  ["Enter takes the default, No", "\r", "No", NOT_SHARED, undefined],
+  ["down and Enter picks Yes", "\x1b[B\r", "Yes", SHARED, true],
+])("in a terminal allow asks: %s", async (_, keys, label, line, shareClaudeMd) => {
+  const { repo, userEnv, record } = shareScenario("# Mine\n");
+  for (const [name, value] of Object.entries(userEnv)) vi.stubEnv(name, value);
+  const cwd = vi.spyOn(process, "cwd").mockReturnValue(repo.dir);
+  const printed: string[] = [];
+  const write = vi.spyOn(process.stdout, "write").mockImplementation((text) => {
+    printed.push(String(text));
+    return true;
+  });
+  onTestFinished(() => {
+    write.mockRestore();
+    cwd.mockRestore();
+    vi.unstubAllEnvs();
+  });
+  const input = Object.assign(new PassThrough(), { setRawMode: vi.fn(), isTTY: true }) as any;
+  let screen = "";
+  const output = { columns: 120, isTTY: true, write: (text: string) => (screen += text) } as any;
+  const done = allow([], { input, output });
+  setImmediate(() => input.write(keys));
+  expect(await done).toBe(0);
+  const question =
+    "Let the worker read your global ~/.claude/CLAUDE.md too (it goes to the same provider)?";
+  expect(screen).toContain(`${question}\n❯ 1) No\n  2) Yes\n`);
+  expect(screen).toContain(`${question} ${label}\n`);
+  expect(printed[1]).toBe(`${line}\n`);
+  expect(record().shareClaudeMd).toBe(shareClaudeMd);
+});
+
+test("describe names a shared global CLAUDE.md after the mode", () => {
+  const consent: Consent = { mode: "all", provider: "opencode-go", approvedAt: "" };
+  expect(describe(consent)).toBe("all models");
+  expect(describe({ ...consent, shareClaudeMd: true })).toBe("all models, global CLAUDE.md shared");
 });

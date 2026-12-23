@@ -24,7 +24,8 @@ export function select(question: string, options: Option[], initial = 0, io: { i
       const rows = options.slice(top, top + size).map((o, i) => fit(`${top + i === index ? "❯" : " "} ${top + i + 1}) ${o.label}${o.hint ? `  ${o.hint}` : ""}`));
       if (drawn) output.write(`\x1b[${drawn}A\x1b[J`);
       output.write([question, ...rows].join("\n") + "\n");
-      drawn = rows.length + 1;
+      // a question wider than the terminal wraps, and the redraw must clear every line of it
+      drawn = rows.length + Math.ceil(question.length / (output.columns || 100));
     };
     const done = () => {
       input.off("keypress", onKey);

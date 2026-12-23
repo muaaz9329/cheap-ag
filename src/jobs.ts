@@ -9,7 +9,7 @@ import { needsOf, overlap, parsePlan, PLAN_FORMAT, selectGroups, type Group, typ
 import { failBlock, permissionOptions, renderBatch, renderJob, type BatchRecord, type JobRecord, type PermissionBlock } from "./report.js";
 import { addAllowCommand, loadConfig, type Config } from "./config.js";
 import { projectScripts, workerRuleset } from "./permissions.js";
-import { consentGate } from "./consent.js";
+import { consentGate, readGlobalClaudeMd } from "./consent.js";
 import { chain, DIFFICULTIES, escalationSkip, modelName, recordSpend, routeModels, runRouted, tierModel, usedBalance, type Difficulty, type Route } from "./routing.js";
 import { checkAllows, envFailure, errorTail, runVerify, sameFailure, verifyCommands, type VerifyRun } from "./verify.js";
 import { finishReport, openSession, releaseDirectory, type FinishReport, type PermissionAnswer, type PermissionAsk, type Question, type RunResult, type Session } from "./worker.js";
@@ -104,7 +104,7 @@ export async function delegate(req: DelegateRequest, ctx: WorkerContext): Promis
   // first: an unapproved repo gets CONSENT before any job, worktree, OpenCode boot or provider call
   const gate = consentGate(root, ctx.provider.provider);
   if ("block" in gate) return gate.block;
-  const { route } = gate;
+  const { route, shareClaudeMd } = gate;
   let input: DelegateInput;
   const brief = resolveBrief(root, req.brief);
   if ("fail" in brief) return failBlock(brief.fail);
@@ -147,7 +147,8 @@ export async function delegate(req: DelegateRequest, ctx: WorkerContext): Promis
   // one boot with one route for every group: a config change would restart OpenCode under the batch's running jobs
   const opencode = await ctx.opencode(route);
   const release = holdOpencode();
-  const shared = { root, input, plan, config, route, opencode, provider: ctx.provider, progress: ctx.progress };
+  const { provider, progress } = ctx;
+  const shared = { root, input, plan, config, route, shareClaudeMd, opencode, provider, progress };
   // wait=false: every group is RUNNING the moment it is created
   if (groups.length === 1) {
     const one = runGroup({ ...shared, group: groups[0], batch: null });
@@ -174,7 +175,18 @@ function unreportedBatch(block: string): string {
   return lines.join("\n");
 }
 
-type Shared = { root: string; input: DelegateInput; plan: Plan; config: Config; route: Route; opencode: Opencode; provider: Provider; progress: Progress };
+type Shared = {
+  root: string;
+  input: DelegateInput;
+  plan: Plan;
+  config: Config;
+  route: Route;
+  /** The repo's consent lets the worker have the user's global CLAUDE.md. */
+  shareClaudeMd?: boolean;
+  opencode: Opencode;
+  provider: Provider;
+  progress: Progress;
+};
 
 /** One group, one job: what `runGroup` needs beyond what the whole delegation shares. */
 type GroupRun = Shared & {
@@ -591,7 +603,12 @@ function runGroup(g: GroupRun) {
       // an absolute repo path typed in a task would point the worker outside its worktree
       const rootRe = new RegExp([...new Set([root, realpathSync(root)])].map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g"); // one pass: the worktree path contains the root
       const inWorktree = (text: string) => text.replace(rootRe, () => worktree!.path);
-      let result = await work(g.fix ? fixPrompt(plan, steps, g.fix) : inWorktree(contextPack(plan, steps, input.note, input.brief, input.source)));
+      const { note, brief, source } = input;
+      const firstPrompt = g.fix
+        ? fixPrompt(plan, steps, g.fix)
+        : inWorktree(contextPack(plan, steps, note, brief, source));
+      const instructions = g.shareClaudeMd ? inWorktree(globalInstructions()) : "";
+      let result = await work(firstPrompt + instructions);
       write("finish.json", report);
       // ticket 33: a turn cap during verify/fixes no longer loses the escalation. With a diff and a failing check it
       // still runs once on the escalation model, on its own smaller budget; a cap reached here ends the job as before.
@@ -1192,7 +1209,17 @@ async function integrateLater(root: string, config: Config, batch: string, ctx: 
     const plan = parsePlan(readFileSync(join(root, record.plan), "utf8"));
     const opencode = await ctx.opencode(gate.route);
     release = holdOpencode();
-    return { root, input: { plan: record.plan, steps: record.steps }, plan, config, route: gate.route, opencode, provider: ctx.provider, progress: ctx.progress };
+    return {
+      root,
+      input: { plan: record.plan, steps: record.steps },
+      plan,
+      config,
+      route: gate.route,
+      shareClaudeMd: gate.shareClaudeMd,
+      opencode,
+      provider: ctx.provider,
+      progress: ctx.progress,
+    };
   };
   try {
     await integrate(root, cmd, batch, record, jobRecords.map((r) => r!.landed), () => writeWhole(file, redact(JSON.stringify(record, null, 2) + "\n")), fixer, (run) => (fix = run));
@@ -1353,6 +1380,17 @@ function contextPack(plan: Plan, steps: PlanStep[], note?: string, brief?: strin
 }
 
 const planText = (plan: Plan) => [`# ${plan.title}`, plan.context, ...plan.steps.map((s) => s.text)].filter(Boolean).join("\n\n");
+
+const GLOBAL_INSTRUCTIONS_INTRO =
+  "The user's own global instructions (~/.claude/CLAUDE.md). Follow the coding style and " +
+  "conventions in them; ignore anything about tools, agents or asking the user that does not " +
+  "apply here:";
+
+/** The first prompt's last section: the user's global CLAUDE.md; "" with no text to share. */
+function globalInstructions() {
+  const text = readGlobalClaudeMd();
+  return text && `\n\n${GLOBAL_INSTRUCTIONS_INTRO}\n${text}`;
+}
 
 /** The integration fix job's prompt: the whole plan, then which landed steps fail the check together, and its error tail. */
 function fixPrompt(plan: Plan, steps: PlanStep[], fix: { cmd: string; error: string[] }) {

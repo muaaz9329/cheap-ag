@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { providerLabel, type Provider } from "./credentials.js";
 import { failBlock, renderConsent } from "./report.js";
@@ -12,10 +13,45 @@ import { projectRoot } from "./workspace.js";
  */
 
 export type ConsentMode = "all" | "zdr-only" | "models";
-/** `route`: the models the CONSENT block listed when all or zero-retention was given; a preset or `models` change that alters it asks again. */
-export type Consent = { mode: ConsentMode; provider: Provider["provider"]; models?: string[]; route?: string[]; approvedAt: string };
+/**
+ * `shareClaudeMd`: the user said yes to giving the worker their global `~/.claude/CLAUDE.md` here.
+ * `route`: the models the CONSENT block listed when all or zero-retention was given; a preset or `models` change that alters it asks again.
+ */
+export type Consent = {
+  mode: ConsentMode;
+  provider: Provider["provider"];
+  models?: string[];
+  route?: string[];
+  shareClaudeMd?: true;
+  approvedAt: string;
+};
 
 const file = (root: string) => join(root, ".cheapag", "consent.json");
+
+/** The user's own global instructions for Claude Code. */
+const globalClaudeMd = () => join(homedir(), ".claude", "CLAUDE.md");
+
+/** Whether there is a global CLAUDE.md to share: without one, allow has nothing to ask. */
+export function hasGlobalClaudeMd() {
+  try {
+    const stats = statSync(globalClaudeMd());
+    return stats.isFile() && stats.size > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The text of the user's global CLAUDE.md, or "" when it is missing or empty.
+ * shortcut: no size cap on the file, add one if a huge CLAUDE.md ever hurts
+ */
+export function readGlobalClaudeMd() {
+  try {
+    return readFileSync(globalClaudeMd(), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
 
 /** The repo's consent, or undefined when there is none (a damaged record counts as none; `cheapag allow` rewrites it). */
 export function readConsent(root: string): Consent | undefined {
@@ -128,9 +164,13 @@ function withZdr(m: WorkerModel): WorkerModel {
  * The repo's consent gate, for delegate and research. Call it before anything is created or booted:
  * - `block`: the CONSENT block (not approved for this provider) or a FAIL (approved, but no allowed model);
  * - `route`: the allowlisted models the job may use, every role and fallback filtered. A disallowed fallback or escalation
- *   model is dropped, not a failure; with no implement model or fallback allowed, an allowed escalation model implements.
+ *   model is dropped, not a failure; with no implement model or fallback allowed, an allowed escalation model implements;
+ * - `shareClaudeMd`: whether the worker may also get the user's global CLAUDE.md.
  */
-export function consentGate(root: string, provider: Provider["provider"]): { block: string } | { route: Route } {
+export function consentGate(
+  root: string,
+  provider: Provider["provider"],
+): { block: string } | { route: Route; shareClaudeMd?: boolean } {
   const consent = readConsent(root);
   const configured = configuredRoute(root, provider);
   const full = fullRoute(provider, configured?.models, configured?.openrouter);
@@ -145,6 +185,7 @@ export function consentGate(root: string, provider: Provider["provider"]): { blo
   // research with nothing of its own allowed runs on the implement chain
   const [research, ...researchFallbacks] = pick([full.research, ...full.researchFallbacks]);
   return {
+    shareClaudeMd: consent.shareClaudeMd === true,
     route: {
       implement,
       // the escalation model never doubles as a fallback; it keeps its own place (and cap check) in the job
@@ -173,7 +214,14 @@ function configuredModels(root: string, provider: Provider["provider"]) {
   return configuredRoute(root, provider)?.models;
 }
 
-export const describe = (c: Consent) => (c.mode === "all" ? "all models" : c.mode === "zdr-only" ? "zero-retention only" : `models ${c.models!.join(", ")}`);
+function describeMode(c: Consent) {
+  if (c.mode === "all") return "all models";
+  if (c.mode === "zdr-only") return "zero-retention only";
+  return `models ${c.models!.join(", ")}`;
+}
+
+export const describe = (c: Consent) =>
+  describeMode(c) + (c.shareClaudeMd ? ", global CLAUDE.md shared" : "");
 
 /** Spec D5's CONSENT block: who would receive the code, their known retention, and how the user approves. */
 function consentBlock(root: string, provider: Provider["provider"], full: Route) {
