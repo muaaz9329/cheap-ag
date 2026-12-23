@@ -213,9 +213,9 @@ test("max_blocked_minutes: a reply just before expiry resumes the job, and the e
 
 test("time spent BLOCKED does not count toward the minute cap", async () => {
   const { repo, delegate, reply } = await scenario([ASK, ...edit(2, "answered after a long wait")]);
-  writeFileSync(join(repo.dir, "cheapag.json"), JSON.stringify({ limits: { max_minutes: slow(0.01 * 1000) / 1000 } })); // 600 ms of working time (1.8 s on Windows)
+  writeFileSync(join(repo.dir, "cheapag.json"), JSON.stringify({ limits: { max_minutes: slow(0.03 * 1000) / 1000 } })); // 1.8 s of working time (5.4 s on Windows), shorter than the wait below
   const job = jobOf(await delegate());
-  await new Promise((r) => setTimeout(r, slow(1000))); // the developer takes a while to answer
+  await new Promise((r) => setTimeout(r, slow(2500))); // the developer takes a while to answer
   const done = await reply(job, "b");
   expect(done.split("\n")[0]).toMatch(new RegExp(`^OK ${job} step=1 `));
 });
